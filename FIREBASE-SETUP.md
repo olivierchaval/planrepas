@@ -90,10 +90,16 @@ dizaines.
 
 1. [Console Google Cloud → reCAPTCHA](https://console.cloud.google.com/security/recaptcha),
    en sélectionnant **le projet Firebase** en haut de page
-2. **Créer une clé** → type **Site web**
-3. Domaines : `olivierchaval.github.io` **et** `localhost`
-4. Ne pas cocher « Utiliser une case à cocher » — on veut le score, invisible
-5. Copier l'**ID de la clé** (c'est la clé de site)
+2. **Créer une clé** → Type d'application **Web**
+3. Liste des domaines : `olivierchaval.github.io` **et** `localhost`
+4. Laisser **Défi : Non** dans le résumé — on veut une clé basée sur le score,
+   invisible pour l'utilisateur. C'est la valeur par défaut : l'étape
+   « Paramètres supplémentaires » peut être ignorée entièrement.
+5. **Créer la clé**
+
+L'**ID de la clé** n'existe qu'*après* la création : il apparaît dans la liste
+des clés, sous la forme `6L...`. C'est lui, la clé de site — à ne pas confondre
+avec le nom d'affichage, qui n'est qu'un libellé.
 
 ### 9.2 Enregistrer l'app dans App Check
 
@@ -113,18 +119,52 @@ et n'envoie aucun jeton — utile pour ne pas bloquer le développement.
 
 ### 9.4 Jeton de debug pour le développement local
 
-`localhost` n'est pas attestable par reCAPTCHA. En mode dev, le code active
-automatiquement le fournisseur de debug : au premier lancement, un jeton
-s'affiche dans la console du navigateur sous la forme
+`localhost` n'est pas attestable par reCAPTCHA : en mode dev, le code bascule
+sur le fournisseur de debug.
+
+**Méthode recommandée — jeton fixe.** Générer un UUID :
+
+```bash
+node -e "console.log(require('crypto').randomUUID())"
+```
+
+Le déclarer dans Firebase → App Check → onglet **Apps** → menu **⋮** de l'app web
+→ **Gérer les jetons de debug** → **Ajouter un jeton**, puis le coller dans
+`.env.local` :
 
 ```
-App Check debug token: 1a2b3c4d-... . You will need to add it to your app's App Check settings...
+VITE_APPCHECK_DEBUG_TOKEN=52801d55-...
 ```
 
-Le copier dans Firebase → App Check → onglet **Apps** → menu ⋮ de l'app →
-**Gérer les jetons de debug** → **Ajouter un jeton**.
+Un seul enregistrement suffit alors, valable pour tous les navigateurs et toutes
+les machines.
 
-Ce jeton est propre à ton navigateur et n'a pas à être partagé ni committé.
+**Sans cette variable**, le SDK tire un UUID au hasard, propre à chaque
+navigateur, et l'affiche dans la console :
+
+```
+App Check debug token: 1a2b3c4d-... You will need to add it to your app's App Check settings in the Firebase console for it to work.
+```
+
+⚠️ Ce message est émis en **`console.log`**, donc au niveau **Info** de Chrome.
+Si « Info » est décoché dans le filtre de niveaux de la console, il est
+invisible. Cocher **Info** ou choisir **All levels**.
+
+⚠️ Un jeton de debug **contourne App Check**. Ne jamais le committer, le
+partager, ni le définir en GitHub Secret : la production doit passer par
+reCAPTCHA. En cas de fuite, le révoquer depuis le même écran.
+
+### 9.4 bis Vérifier que ça marche
+
+Tant que le jeton n'est pas enregistré, la console affiche en boucle :
+
+```
+Error while retrieving App Check token: FirebaseError: AppCheck: Fetch server returned an HTTP error status. HTTP status: 403.
+```
+
+Sa **disparition** après enregistrement est l'indicateur de réussite. S'il
+persiste, c'est que le jeton n'est pas correctement déclaré, ou que
+`VITE_RECAPTCHA_SITE_KEY` ne correspond pas à la clé déclarée dans App Check.
 
 ### 9.5 N'activer l'application forcée qu'en dernier
 

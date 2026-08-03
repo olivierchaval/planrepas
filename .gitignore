@@ -4,3 +4,11 @@ dist
 .env.local
 *.log
 .DS_Store
+
+# Garde-fou : le dépôt est public. Ce dossier, présent à la racine du projet,
+# contient des documents personnels et ne doit jamais être happé par un
+# `git add -A`. Il gagnerait à être déplacé hors du dépôt.
+/Téléchargements/
+
+# Archives de travail
+*.zip
