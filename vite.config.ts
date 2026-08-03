@@ -96,7 +96,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
-          db: ['dexie', 'dexie-react-hooks'],
+          db: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
         },
       },
     },

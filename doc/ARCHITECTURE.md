@@ -1,7 +1,7 @@
 # MealPlan — Document d'architecture technique
 
-> Version : 1.1-dev (étapes 1 à 3 + migration Supabase + page Synthèse)
-> Dernière mise à jour : 21 avril 2026
+> Version : 1.2-dev (étapes 1 à 3 + migration Firestore + page Synthèse)
+> Dernière mise à jour : 3 août 2026
 
 ---
 
@@ -17,8 +17,9 @@
 | Bundler | Vite | 5.3 | Build, HMR, optimisation |
 | Langage | TypeScript | 5.5 | Typage strict |
 | Routing | react-router-dom | 6.23 | Navigation SPA |
-| Base de données | Supabase (PostgreSQL) | — | Persistance cloud + sync temps réel |
-| Réactivité DB | Supabase Realtime | — | Subscriptions postgres_changes → re-render auto |
+| Base de données | Firebase Firestore | 12.x | Persistance cloud + cache offline persistant |
+| Réactivité DB | Firestore `onSnapshot` | — | Écoute temps réel → re-render auto |
+| Authentification | Firebase Auth (anonyme) | — | Session technique exigée par les règles Firestore |
 | PWA | vite-plugin-pwa + Workbox | 0.20 / 7.1 | Service Worker, cache, manifest |
 | CI/CD | GitHub Actions | — | Build + deploy automatique |
 | Hébergement | GitHub Pages | — | https://olivier-danse.github.io/planrepas/ |
@@ -61,8 +62,11 @@ meal-planner/
 │   │   ├── useMealEntries.ts       # CRUD entrées de repas
 │   │   ├── useOnlineStatus.ts      # Détection online/offline
 │   │   └── useWeeks.ts             # Structure 2 semaines glissantes
+│   ├── lib/
+│   │   └── firebase.ts             # Init Firebase, auth anonyme, collections
 │   ├── pages/                      # Pages (routes)
 │   │   ├── PlanningPage.tsx        # Page planning (route /)
+│   │   ├── SynthesisPage.tsx       # Page synthèse (route /synthese)
 │   │   └── ShoppingListPage.tsx    # Page courses (route /courses)
 │   ├── styles/
 │   │   └── global.css              # Design tokens, reset, app shell
@@ -70,9 +74,11 @@ meal-planner/
 │   │   └── index.ts                # Types TS + constantes
 │   ├── utils/
 │   │   └── dates.ts                # Utilitaires date (FR, semaines, verrouillage)
-│   ├── db.ts                       # Schéma IndexedDB (Dexie) + helpers CRUD
 │   ├── App.tsx                     # Router principal
 │   └── main.tsx                    # Point d'entrée React
+├── .env.example                    # Gabarit des variables Firebase
+├── FIREBASE-SETUP.md               # Procédure de création du backend
+├── firestore.rules                 # Règles de sécurité Firestore
 ├── index.html                      # HTML avec meta PWA + fonts
 ├── package.json
 ├── tsconfig.json
@@ -85,15 +91,28 @@ meal-planner/
 
 ## 3. Modèle de données
 
-### 3.1 Schéma IndexedDB (Dexie)
+### 3.1 Schéma Firestore
 
 ```
-MealPlannerDB v1
-├── mealEntries    [++id, [date+slot+personId], date, personId]
-├── mealNotes      [++id, [date+slot], date]
-├── groceryDoneMarks [++id, &date]
-└── appConfig      [id]    ← singleton (id=1)
+meal_entries/{date}_{slot}_{personId}
+    date, slot, personId, status, updatedAt
+grocery_done_marks/{date}
+    date, markedAt
+app_config/main                      ← singleton
+    persons[], lockHoursBefore
 ```
+
+L'identifiant de document porte la clé métier. Il remplace les contraintes
+`UNIQUE` de Postgres et rend l'upsert trivial : un `setDoc` sur un id
+déterministe, sans lecture préalable ni gestion de conflit.
+
+Aucun index composite n'est requis — les requêtes ne filtrent que sur `date`,
+et Firestore indexe les champs simples automatiquement.
+
+Les règles de sécurité (`firestore.rules`) restreignent l'accès à ces trois
+collections et exigent `request.auth != null`. La config client étant publique
+par nature (elle est dans le bundle), c'est la connexion anonyme obligatoire
+qui écarte les robots scannant les configs Firebase exposées.
 
 ### 3.2 Types TypeScript
 
@@ -116,7 +135,7 @@ Person {
 }
 
 MealEntry {
-  id?: number         // auto-increment
+  id?: string         // id du document Firestore
   date: string        // "2026-04-20"
   slot: MealSlot
   personId: string
@@ -194,11 +213,11 @@ AppConfig {
 PlanningGrid.tsx
   ├── useWeeks()           → structure des 14 jours
   ├── useAppConfig()       → personnes + config verrouillage
-  │     └── db.appConfig   → IndexedDB (LiveQuery)
+  │     └── app_config/main        → Firestore (onSnapshot)
   ├── useMealEntries()     → statuts de chaque cellule
-  │     └── db.mealEntries → IndexedDB (LiveQuery)
+  │     └── meal_entries           → Firestore (onSnapshot)
   └── useLocking()         → verrouillage combiné
-        └── db.groceryDoneMarks → IndexedDB (LiveQuery)
+        └── grocery_done_marks     → Firestore (onSnapshot)
 
 AppHeader.tsx
   ├── useOnlineStatus()    → navigator.onLine
@@ -208,9 +227,9 @@ AppHeader.tsx
 ### 4.3 Flux de données (lecture)
 
 ```
-IndexedDB (Dexie)
+Firestore (cloud) ←→ cache local persistant (IndexedDB)
     │
-    ▼ LiveQuery (réactivité automatique)
+    ▼ onSnapshot, différé par whenAuthed() jusqu'à la connexion anonyme
 Custom Hooks (useAppConfig, useMealEntries, useLocking, useWeeks)
     │
     ▼ retour objet avec getters
@@ -232,14 +251,17 @@ StatusSelect → appelle props.onChange(newStatus)
 PlanningGrid → appelle setStatus(date, slot, personId, status)
     │
     ▼
-useMealEntries.setStatus → appelle upsertMealEntry (db.ts)
+useMealEntries.setStatus → await authReady, puis setDoc
     │
     ▼
-IndexedDB: insert ou update via index composite [date+slot+personId]
+Firestore: écrit meal_entries/{date}_{slot}_{personId} (upsert par id déterministe)
     │
-    ▼ LiveQuery détecte le changement
+    ▼ onSnapshot notifie localement (avant l'aller-retour réseau) puis les autres appareils
 Re-render automatique de tous les composants abonnés
 ```
+
+Hors ligne, l'écriture est appliquée au cache local et rejouée à la reconnexion ;
+l'UI ne distingue pas les deux cas.
 
 ---
 
@@ -322,10 +344,20 @@ verrouillé = maintenant ≥ heureLimite
 
 ### 7.3 Données offline
 
-Toutes les données sont dans IndexedDB (pas de localStorage). Aucune requête réseau n'est nécessaire pour le fonctionnement courant. Le réseau n'est utilisé que pour :
-- La première installation
-- Les mises à jour du Service Worker
-- L'archivage Google Drive (étape 6)
+Firestore est configuré avec un cache local persistant (`persistentLocalCache`,
+adossé à IndexedDB). Lectures et écritures fonctionnent donc hors ligne, et les
+écritures en attente sont rejouées à la reconnexion.
+
+Deux réserves :
+- le **tout premier** lancement sur un appareil exige le réseau, le temps
+  d'établir la session anonyme (les lancements suivants la restaurent depuis le
+  stockage local) ;
+- en cas d'édition simultanée hors ligne du même repas par deux appareils, le
+  dernier à se reconnecter écrase l'autre (last-write-wins). Acceptable pour un
+  foyer de deux personnes.
+
+Le réseau reste par ailleurs utilisé pour la première installation, les mises à
+jour du Service Worker et l'archivage Google Drive (étape 6).
 
 ---
 
@@ -396,10 +428,11 @@ Pipeline:
 | Étape | Intitulé | Statut | Fichiers clés |
 |-------|----------|--------|---------------|
 | 1 | Scaffolding et architecture PWA | ✅ Fait | package.json, vite.config.ts, index.html, global.css, deploy.yml |
-| 2 | Modèle de données et hooks | ✅ Fait | types/index.ts, db.ts, useAppConfig, useMealEntries, useLocking, useWeeks |
+| 2 | Modèle de données et hooks | ✅ Fait | types/index.ts, useAppConfig, useMealEntries, useLocking, useWeeks |
 | 3 | Grille de planning | ✅ Fait | PlanningGrid, StatusSelect, GroceryDoneToggle, NoteButton, PlanningPage |
-| — | Migration Supabase (sync temps réel) | ✅ Fait | lib/supabase.ts, hooks réécrits, supabase-setup.sql |
+| — | Migration Supabase (sync temps réel) | ✅ Fait | remplacée par la migration Firestore |
 | — | Page Synthèse (tableau imprimable) | ✅ Fait | SynthesisPage.tsx, SynthesisPage.css, route /synthese |
+| — | Migration Firestore (sortie du plan gratuit Supabase) | ✅ Fait | lib/firebase.ts, hooks réécrits, firestore.rules, FIREBASE-SETUP.md |
 | 4 | Verrouillage avancé (UI config) | ⬜ À faire | Affiner useLocking, UI de sélection de plage, configuration du délai |
 | 5 | Notes de repas et liste de courses | ⬜ À faire | NoteModal, NoteForm, ShoppingList, useShoppingList, categories |
 | 6 | Archivage Google Drive | ⬜ À faire | googleAuth, driveSync, archiveWeek, SyncStatus, SettingsPage |

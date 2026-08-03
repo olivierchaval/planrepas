@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { supabase, rowToGroceryDoneMark } from '@/lib/supabase';
+import { deleteDoc, doc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
+import { authReady, groceryDoneMarksCol, whenAuthed } from '@/lib/firebase';
 import type { MealSlot, GroceryDoneMark } from '@/types';
 import { getTwoWeeksRange, parseDate, isMealLocked } from '@/utils/dates';
 
@@ -8,32 +9,19 @@ export function useLocking(lockHoursBefore: number = 24) {
   const [groceryDoneMarks, setGroceryDoneMarks] = useState<GroceryDoneMark[]>([]);
 
   useEffect(() => {
-    // Chargement initial
-    supabase
-      .from('grocery_done_marks')
-      .select('*')
-      .gte('date', startDate)
-      .lte('date', endDate)
-      .then(({ data }) => {
-        if (data) setGroceryDoneMarks(data.map(rowToGroceryDoneMark));
-      });
+    const q = query(
+      groceryDoneMarksCol,
+      where('date', '>=', startDate),
+      where('date', '<=', endDate)
+    );
 
-    // Subscription temps réel
-    const channel = supabase
-      .channel('grocery_done_marks')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'grocery_done_marks' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            setGroceryDoneMarks((prev) => [...prev, rowToGroceryDoneMark(payload.new as never)]);
-          } else if (payload.eventType === 'DELETE') {
-            const old = payload.old as { id: string };
-            setGroceryDoneMarks((prev) => prev.filter((m) => m.id !== (old.id as unknown as number)));
-          }
-        }
-      )
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
+    return whenAuthed(() =>
+      onSnapshot(q, (snapshot) => {
+        setGroceryDoneMarks(
+          snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GroceryDoneMark, 'id'>) }))
+        );
+      })
+    );
   }, [startDate, endDate]);
 
   const doneSet = new Set(groceryDoneMarks.map((m) => m.date));
@@ -50,12 +38,14 @@ export function useLocking(lockHoursBefore: number = 24) {
     return false;
   };
 
+  // L'id du document est la date : le marqueur est unique par jour par construction.
   const toggleDone = async (dateStr: string) => {
-    const existing = groceryDoneMarks.find((m) => m.date === dateStr);
-    if (existing) {
-      await supabase.from('grocery_done_marks').delete().eq('date', dateStr);
+    await authReady;
+    const ref = doc(groceryDoneMarksCol, dateStr);
+    if (doneSet.has(dateStr)) {
+      await deleteDoc(ref);
     } else {
-      await supabase.from('grocery_done_marks').insert({ date: dateStr, marked_at: new Date().toISOString() });
+      await setDoc(ref, { date: dateStr, markedAt: new Date().toISOString() });
     }
   };
 

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { supabase, rowToMealEntry } from '@/lib/supabase';
+import { doc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
+import { authReady, mealEntriesCol, mealEntryId, whenAuthed } from '@/lib/firebase';
 import type { MealEntry, MealStatus, MealSlot } from '@/types';
 import { getTwoWeeksRange } from '@/utils/dates';
 
@@ -12,44 +13,21 @@ export function useMealEntries() {
   const [entries, setEntries] = useState<MealEntry[]>([]);
 
   useEffect(() => {
-    // Chargement initial
-    supabase
-      .from('meal_entries')
-      .select('*')
-      .gte('date', startDate)
-      .lte('date', endDate)
-      .then(({ data }) => {
-        if (data) setEntries(data.map(rowToMealEntry));
-      });
+    const q = query(
+      mealEntriesCol,
+      where('date', '>=', startDate),
+      where('date', '<=', endDate)
+    );
 
-    // Subscription temps réel
-    const channel = supabase
-      .channel('meal_entries')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_entries' },
-        (payload) => {
-          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-            const entry = rowToMealEntry(payload.new as never);
-            setEntries((prev) => {
-              const key = mealKey(entry.date, entry.slot, entry.personId);
-              const idx = prev.findIndex(
-                (e) => mealKey(e.date, e.slot, e.personId) === key
-              );
-              if (idx >= 0) {
-                const updated = [...prev];
-                updated[idx] = entry;
-                return updated;
-              }
-              return [...prev, entry];
-            });
-          } else if (payload.eventType === 'DELETE') {
-            const old = payload.old as { id: string };
-            setEntries((prev) => prev.filter((e) => e.id !== (old.id as unknown as number)));
-          }
-        }
-      )
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
+    // Chaque snapshot porte l'intégralité du résultat : on remplace l'état
+    // plutôt que de réconcilier événement par événement.
+    return whenAuthed(() =>
+      onSnapshot(q, (snapshot) => {
+        setEntries(
+          snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MealEntry, 'id'>) }))
+        );
+      })
+    );
   }, [startDate, endDate]);
 
   const entriesMap = new Map<string, MealEntry>();
@@ -61,10 +39,14 @@ export function useMealEntries() {
     entriesMap.get(mealKey(date, slot, personId))?.status ?? 'absent';
 
   const setStatus = async (date: string, slot: MealSlot, personId: string, status: MealStatus) => {
-    await supabase.from('meal_entries').upsert(
-      { date, slot, person_id: personId, status, updated_at: new Date().toISOString() },
-      { onConflict: 'date,slot,person_id' }
-    );
+    await authReady;
+    await setDoc(doc(mealEntriesCol, mealEntryId(date, slot, personId)), {
+      date,
+      slot,
+      personId,
+      status,
+      updatedAt: new Date().toISOString(),
+    });
   };
 
   return { entries, entriesMap, getStatus, setStatus };
