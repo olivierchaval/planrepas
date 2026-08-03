@@ -96,7 +96,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
-          db: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          db: ['firebase/app', 'firebase/app-check', 'firebase/auth', 'firebase/firestore'],
         },
       },
     },

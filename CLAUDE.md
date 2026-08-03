@@ -40,12 +40,13 @@
 - **Procédure de setup** : `FIREBASE-SETUP.md` à la racine du repo
 - **Règles de sécurité** : `firestore.rules` — accès limité aux trois collections, `request.auth != null` exigé
 - **Auth** : connexion anonyme automatique au démarrage (fournisseur « Anonyme » à activer dans la console)
+- **App Check** : reCAPTCHA Enterprise, palier Essentials (gratuit). Atteste que les requêtes viennent de l'app — c'est le vrai contrôle d'accès, la règle `request.auth != null` n'en est pas un. Jeton de debug requis en dev (`localhost` n'est pas attestable)
 - **Plan** : Spark (gratuit). Contrairement à Supabase, aucun projet n'est mis en pause pour inactivité — c'est le motif de la migration d'août 2026.
 
 ### Variables d'environnement
 Gabarit dans `.env.example`. Quatre variables, à définir à la fois dans `.env.local`
 (local, ignoré par git) et dans les GitHub Secrets (build CI) :
-`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`
+`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_RECAPTCHA_SITE_KEY`
 
 Ces valeurs ne sont pas des secrets — elles sont incluses dans le bundle public.
 La protection repose entièrement sur `firestore.rules`.

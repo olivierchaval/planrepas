@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAuth, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import {
   collection,
@@ -18,6 +19,39 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
+
+// ─── App Check ─────────────────────────────────────────
+// Atteste que les requêtes viennent bien de cette app. Sans cela, la config
+// Firebase étant publique (elle est dans le bundle), n'importe qui pourrait
+// ouvrir une session anonyme et lire ou écrire la base.
+//
+// Doit être initialisé AVANT tout usage d'Auth ou de Firestore.
+
+const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
+
+if (import.meta.env.DEV) {
+  // En dev, le SDK émet un jeton de debug dans la console, à enregistrer une
+  // fois dans Firebase > App Check > Apps > Gérer les jetons de debug.
+  // `localhost` n'est pas attestable par reCAPTCHA.
+  (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+    true;
+}
+
+if (recaptchaSiteKey) {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+    isTokenAutoRefreshEnabled: true,
+  });
+} else {
+  // Volontairement non bloquant : l'app reste utilisable tant que l'application
+  // forcée n'est pas activée côté console. Une fois activée, Firebase rejettera
+  // les requêtes non attestées — c'est le backend qui tranche, pas ce garde-fou.
+  console.warn(
+    '[firebase] VITE_RECAPTCHA_SITE_KEY absente : App Check désactivé. ' +
+      'Les requêtes seront rejetées si l\'application forcée est active.'
+  );
+}
+
 const auth = getAuth(app);
 
 // Cache local persistant : lectures offline + écritures rejouées à la reconnexion.
