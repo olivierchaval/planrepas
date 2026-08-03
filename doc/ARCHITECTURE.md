@@ -20,6 +20,7 @@
 | Base de données | Firebase Firestore | 12.x | Persistance cloud + cache offline persistant |
 | Réactivité DB | Firestore `onSnapshot` | — | Écoute temps réel → re-render auto |
 | Authentification | Firebase Auth (anonyme) | — | Session technique exigée par les règles Firestore |
+| Attestation | Firebase App Check (reCAPTCHA Enterprise) | — | Restreint l'accès aux requêtes émises par l'app |
 | PWA | vite-plugin-pwa + Workbox | 0.20 / 7.1 | Service Worker, cache, manifest |
 | CI/CD | GitHub Actions | — | Build + deploy automatique |
 | Hébergement | GitHub Pages | — | https://olivierchaval.github.io/planrepas/ |

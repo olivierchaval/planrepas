@@ -76,6 +76,71 @@ redirige l'ancienne URL, mais Firebase compare le domaine réel : autoriser
 
 `localhost` y est déjà par défaut, d'où le fonctionnement en dev sans rien faire.
 
+## 9. App Check (reCAPTCHA Enterprise)
+
+App Check atteste que les requêtes proviennent bien de cette app. C'est ce qui
+empêche un tiers d'utiliser la config Firebase du bundle public pour ouvrir une
+session anonyme et lire ou écrire la base.
+
+Gratuit : sans compte de facturation, le palier **Essentials** s'applique
+automatiquement, avec 10 000 vérifications par mois. L'app en consomme quelques
+dizaines.
+
+### 9.1 Créer la clé reCAPTCHA
+
+1. [Console Google Cloud → reCAPTCHA](https://console.cloud.google.com/security/recaptcha),
+   en sélectionnant **le projet Firebase** en haut de page
+2. **Créer une clé** → type **Site web**
+3. Domaines : `olivierchaval.github.io` **et** `localhost`
+4. Ne pas cocher « Utiliser une case à cocher » — on veut le score, invisible
+5. Copier l'**ID de la clé** (c'est la clé de site)
+
+### 9.2 Enregistrer l'app dans App Check
+
+1. Firebase Console → **Build → App Check** → onglet **Apps**
+2. Sur l'app web, **reCAPTCHA Enterprise** → coller l'ID de la clé → **Enregistrer**
+
+### 9.3 Renseigner la clé
+
+Ajouter dans `.env.local` **et** dans les GitHub Secrets :
+
+```
+VITE_RECAPTCHA_SITE_KEY=6Lc...
+```
+
+Sans cette variable, l'app démarre quand même mais journalise un avertissement
+et n'envoie aucun jeton — utile pour ne pas bloquer le développement.
+
+### 9.4 Jeton de debug pour le développement local
+
+`localhost` n'est pas attestable par reCAPTCHA. En mode dev, le code active
+automatiquement le fournisseur de debug : au premier lancement, un jeton
+s'affiche dans la console du navigateur sous la forme
+
+```
+App Check debug token: 1a2b3c4d-... . You will need to add it to your app's App Check settings...
+```
+
+Le copier dans Firebase → App Check → onglet **Apps** → menu ⋮ de l'app →
+**Gérer les jetons de debug** → **Ajouter un jeton**.
+
+Ce jeton est propre à ton navigateur et n'a pas à être partagé ni committé.
+
+### 9.5 N'activer l'application forcée qu'en dernier
+
+⚠️ **Ne pas activer l'application forcée tout de suite.**
+
+Firebase → App Check → onglet **APIs** : laisser Firestore et Authentication sur
+« Non appliqué » pendant quelques jours, le temps que les métriques montrent
+100 % de requêtes vérifiées. Activer trop tôt casse l'app pour tout le monde,
+y compris toi.
+
+Quand les métriques sont vertes : **Firestore** → **Appliquer**, puis
+**Authentication** → **Appliquer**.
+
+Pour revenir en arrière, le même écran permet de désactiver l'application forcée
+immédiatement.
+
 ---
 
 ## Données initiales
