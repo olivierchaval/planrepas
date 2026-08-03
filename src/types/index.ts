@@ -30,7 +30,7 @@ export interface Person {
 
 // ─── Entrée de repas (1 cellule de la grille) ──────────
 export interface MealEntry {
-  id?: number; // auto-increment IndexedDB
+  id?: string; // id du document Firestore : `${date}_${slot}_${personId}`
   date: string; // format ISO "2025-01-15"
   slot: MealSlot;
   personId: string;
@@ -59,7 +59,7 @@ export interface GroceryItem {
 
 // ─── Marqueur "courses faites" par jour ────────────────
 export interface GroceryDoneMark {
-  id?: number;
+  id?: string; // id du document Firestore : la date elle-même
   date: string; // le jour marqué
   markedAt: string; // quand le marqueur a été posé
 }

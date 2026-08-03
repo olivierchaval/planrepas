@@ -1,0 +1,30 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // App domestique sans comptes nommés : l'authentification anonyme suffit à
+    // écarter les robots qui scannent les configs Firebase publiques (la config
+    // client est forcément lisible dans le bundle).
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    match /meal_entries/{entryId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /grocery_done_marks/{date} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /app_config/{configId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Tout le reste est refusé.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

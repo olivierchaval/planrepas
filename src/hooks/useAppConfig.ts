@@ -1,40 +1,33 @@
 import { useState, useEffect } from 'react';
-import { supabase, rowToAppConfig } from '@/lib/supabase';
+import { onSnapshot, setDoc } from 'firebase/firestore';
+import { appConfigDoc, authReady, whenAuthed } from '@/lib/firebase';
 import type { AppConfig, Person } from '@/types';
 import { DEFAULT_CONFIG } from '@/types';
 
 export function useAppConfig() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
 
-  useEffect(() => {
-    // Chargement initial
-    supabase
-      .from('app_config')
-      .select('*')
-      .eq('id', 1)
-      .single()
-      .then(({ data }) => {
-        if (data) setConfig(rowToAppConfig(data));
-      });
-
-    // Subscription temps réel
-    const channel = supabase
-      .channel('app_config')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'app_config' },
-        (payload) => {
-          setConfig(rowToAppConfig(payload.new as never));
-        }
-      )
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
-  }, []);
+  useEffect(
+    () =>
+      whenAuthed(() =>
+        onSnapshot(appConfigDoc, (snapshot) => {
+          // Tant que le document n'existe pas, DEFAULT_CONFIG fait foi.
+          if (snapshot.exists()) {
+            setConfig({ id: 1, ...(snapshot.data() as Omit<AppConfig, 'id'>) });
+          }
+        })
+      ),
+    []
+  );
 
   const updateConfig = async (updates: Partial<Omit<AppConfig, 'id'>>) => {
-    const row: Record<string, unknown> = {};
-    if (updates.persons !== undefined) row.persons = updates.persons;
-    if (updates.lockHoursBefore !== undefined) row.lock_hours_before = updates.lockHoursBefore;
-    await supabase.from('app_config').update(row).eq('id', 1);
+    // Firestore rejette les valeurs `undefined` : on ne transmet que les clés fournies.
+    const payload: Record<string, unknown> = {};
+    if (updates.persons !== undefined) payload.persons = updates.persons;
+    if (updates.lockHoursBefore !== undefined) payload.lockHoursBefore = updates.lockHoursBefore;
+
+    await authReady;
+    await setDoc(appConfigDoc, payload, { merge: true });
   };
 
   const addPerson = async (name: string, color: string) => {

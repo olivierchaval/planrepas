@@ -24,8 +24,9 @@
 | Framework UI | **React 18 + TypeScript** (strict) |
 | Build tool | **Vite 5** + `vite-plugin-pwa` |
 | CSS | **CSS custom properties** (`--mp-*`) — pas de Tailwind |
-| Base de données | **Supabase** (PostgreSQL cloud + réactivité temps réel) |
-| Sync temps réel | **Supabase Realtime** (subscriptions postgres_changes) |
+| Base de données | **Firebase Firestore** (NoSQL cloud + cache offline persistant) |
+| Sync temps réel | **Firestore `onSnapshot`** |
+| Authentification | **Firebase Auth anonyme** (session technique exigée par les règles) |
 | Service Worker | **Workbox** via vite-plugin-pwa |
 | Routing | **react-router-dom v6** |
 | CI/CD | **GitHub Actions** → deploy sur push `main` |
@@ -35,16 +36,19 @@
 
 ## Infrastructure
 
-### Supabase
-- **Projet** : `cvmnzojzqresziczkjlg`
-- **URL** : `https://cvmnzojzqresziczkjlg.supabase.co`
-- **Script de setup** : `supabase-setup.sql` à la racine du repo
-- **RLS** : désactivé (app domestique, pas d'authentification)
-- **Réplication temps réel** : activée sur `meal_entries`, `grocery_done_marks`, `app_config`
+### Firebase
+- **Procédure de setup** : `FIREBASE-SETUP.md` à la racine du repo
+- **Règles de sécurité** : `firestore.rules` — accès limité aux trois collections, `request.auth != null` exigé
+- **Auth** : connexion anonyme automatique au démarrage (fournisseur « Anonyme » à activer dans la console)
+- **Plan** : Spark (gratuit). Contrairement à Supabase, aucun projet n'est mis en pause pour inactivité — c'est le motif de la migration d'août 2026.
 
 ### Variables d'environnement
-- `.env.local` (local, ignoré par git) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
-- GitHub Secrets (pour le build CI) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+Gabarit dans `.env.example`. Quatre variables, à définir à la fois dans `.env.local`
+(local, ignoré par git) et dans les GitHub Secrets (build CI) :
+`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`
+
+Ces valeurs ne sont pas des secrets — elles sont incluses dans le bundle public.
+La protection repose entièrement sur `firestore.rules`.
 
 ---
 
@@ -68,14 +72,14 @@ C:\Dev\planrepas\
 │   │   ├── PlanningGrid.tsx     # Grille principale du planning
 │   │   └── StatusSelect.tsx
 │   ├── hooks/
-│   │   ├── useAppConfig.ts      # Config (personnes) — Supabase + realtime
+│   │   ├── useAppConfig.ts      # Config (personnes) — Firestore + onSnapshot
 │   │   ├── useInstallPrompt.ts
-│   │   ├── useLocking.ts        # Verrouillage + courses faites — Supabase + realtime
-│   │   ├── useMealEntries.ts    # CRUD entrées repas — Supabase + realtime
+│   │   ├── useLocking.ts        # Verrouillage + courses faites — Firestore + onSnapshot
+│   │   ├── useMealEntries.ts    # CRUD entrées repas — Firestore + onSnapshot
 │   │   ├── useOnlineStatus.ts
 │   │   └── useWeeks.ts          # Structure 2 semaines glissantes
 │   ├── lib/
-│   │   └── supabase.ts          # Client Supabase + mappers snake_case↔camelCase
+│   │   └── firebase.ts          # Init Firebase, auth anonyme, collections, whenAuthed()
 │   ├── pages/
 │   │   ├── PlanningPage.tsx     # Route /
 │   │   ├── ShoppingListPage.tsx # Route /courses (placeholder étape 5)
@@ -86,11 +90,12 @@ C:\Dev\planrepas\
 │   │   └── index.ts             # Types TS + constantes
 │   ├── utils/
 │   │   └── dates.ts             # Utilitaires date (semaines, verrouillage)
-│   ├── db.ts                    # Schéma Dexie (héritage — non utilisé par les hooks)
 │   ├── App.tsx
 │   └── main.tsx
-├── supabase-setup.sql           # Script SQL initial Supabase
-├── .env.local                   # Credentials locaux (ignoré par git)
+├── FIREBASE-SETUP.md            # Procédure de création du backend Firebase
+├── firestore.rules              # Règles de sécurité Firestore
+├── .env.example                 # Gabarit des variables Firebase
+├── .env.local                   # Config locale (ignoré par git)
 ├── CLAUDE.md
 ├── index.html
 ├── package.json
@@ -100,16 +105,22 @@ C:\Dev\planrepas\
 
 ---
 
-## Modèle de données (Supabase)
+## Modèle de données (Firestore)
 
-```sql
-meal_entries      (id uuid PK, date text, slot text, person_id text, status text, updated_at timestamptz)
-                  UNIQUE(date, slot, person_id)
-
-grocery_done_marks (id uuid PK, date text UNIQUE, marked_at timestamptz)
-
-app_config        (id int PK=1, persons jsonb, lock_hours_before int=24)
 ```
+meal_entries/{date}_{slot}_{personId}
+    date, slot, personId, status, updatedAt
+
+grocery_done_marks/{date}
+    date, markedAt
+
+app_config/main                       ← singleton
+    persons[], lockHoursBefore
+```
+
+L'id du document porte la clé métier : il remplace les contraintes `UNIQUE` de
+Postgres et rend l'upsert trivial (`setDoc` sur un id déterministe, sans lecture
+préalable). Aucun index composite n'est requis.
 
 ### Types TypeScript correspondants
 
@@ -118,8 +129,8 @@ MealStatus  = 'absent' | 'present' | 'gamelle'
 MealSlot    = 'midi' | 'soir'
 
 Person      { id: string; name: string; color: string; order: number }
-MealEntry   { id?: number; date: string; slot: MealSlot; personId: string; status: MealStatus; updatedAt: string }
-GroceryDoneMark { id?: number; date: string; markedAt: string }
+MealEntry   { id?: string; date: string; slot: MealSlot; personId: string; status: MealStatus; updatedAt: string }
+GroceryDoneMark { id?: string; date: string; markedAt: string }
 AppConfig   { id: 1; persons: Person[]; lockHoursBefore: number }
 ```
 
@@ -182,15 +193,18 @@ npm run deploy
 - Constantes globales : `SCREAMING_SNAKE_CASE`
 - CSS co-localisé avec son composant
 
-### Supabase — règles
-- Les colonnes Supabase sont en `snake_case` ; les mappers dans `src/lib/supabase.ts` font la conversion vers `camelCase`
-- Ne jamais appeler Supabase directement dans les composants — toujours passer par les hooks
-- Les hooks utilisent `useState` + `useEffect` + subscription realtime (pattern uniforme)
+### Firestore — règles
+- Les champs sont en `camelCase` de bout en bout : aucun mapper n'est nécessaire
+- Ne jamais appeler Firestore directement dans les composants — toujours passer par les hooks
+- Les hooks utilisent `useState` + `useEffect` + `onSnapshot` (pattern uniforme)
+- **Toute lecture ou écriture doit attendre l'authentification** : `whenAuthed(...)` pour un abonnement, `await authReady` avant une écriture. Sans cela, les règles renvoient `permission-denied`
+- Chaque snapshot porte l'intégralité du résultat : on remplace l'état, on ne réconcilie pas événement par événement
+- Firestore rejette les valeurs `undefined` — ne transmettre que les clés réellement fournies
 
 ### Gestion des dates
 - Toutes les dates en **ISO 8601** (`YYYY-MM-DD`) en interne
 - Affichage via fonctions de `src/utils/dates.ts`
-- **Ne jamais stocker d'objets `Date`** dans Supabase ou le state — uniquement des strings ISO
+- **Ne jamais stocker d'objets `Date`** dans Firestore ou le state — uniquement des strings ISO (pas de `Timestamp` Firestore non plus)
 - La semaine commence le **lundi**
 
 ### Verrouillage des repas
@@ -217,7 +231,8 @@ npm run deploy
 | 1 | Scaffolding PWA | ✅ |
 | 2 | Modèle de données + hooks | ✅ |
 | 3 | Grille de planning | ✅ |
-| — | Migration Supabase (sync temps réel) | ✅ |
+| — | Migration Supabase (sync temps réel) | ✅ (remplacée) |
+| — | Migration Firestore (sortie du plan gratuit Supabase) | ✅ |
 | — | Page Synthèse (tableau imprimable) | ✅ |
 | 4 | Verrouillage avancé (UI config) | ⬜ |
 | 5 | Notes de repas + liste de courses | ⬜ |
@@ -226,18 +241,21 @@ npm run deploy
 
 ---
 
-## Données initiales (Supabase)
+## Données initiales (Firestore)
+
+Rien à amorcer. Tant que `app_config/main` n'existe pas, `DEFAULT_CONFIG`
+(`src/types/index.ts`) fait foi côté client ; le document est créé au premier
+changement de configuration.
 
 ```typescript
-app_config: {
-  id: 1,
+app_config/main: {
   persons: [
     { id: 'amande', name: 'Amande', color: '#e07a5f', order: 0 },
     { id: 'isma',   name: 'Isma',   color: '#3d5a80', order: 1 },
   ],
   lockHoursBefore: 24,
 }
-// meal_entries vides par défaut (statut implicite = 'absent')
+// meal_entries vide par défaut (statut implicite = 'absent')
 // grocery_done_marks vide
 ```
 
@@ -247,6 +265,8 @@ app_config: {
 
 - Specs fonctionnelles : `doc/PlanRepas-Maquette.md`
 - Architecture détaillée : `doc/ARCHITECTURE.md`
-- [Supabase JS Client](https://supabase.com/docs/reference/javascript)
+- Procédure de setup backend : `FIREBASE-SETUP.md`
+- [Firestore — client Web](https://firebase.google.com/docs/firestore/quickstart)
+- [Firestore — règles de sécurité](https://firebase.google.com/docs/firestore/security/get-started)
 - [Vite PWA Plugin](https://vite-pwa-org.netlify.app/)
 - [Workbox](https://developer.chrome.com/docs/workbox/)
