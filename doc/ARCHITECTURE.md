@@ -22,7 +22,7 @@
 | Authentification | Firebase Auth (anonyme) | — | Session technique exigée par les règles Firestore |
 | PWA | vite-plugin-pwa + Workbox | 0.20 / 7.1 | Service Worker, cache, manifest |
 | CI/CD | GitHub Actions | — | Build + deploy automatique |
-| Hébergement | GitHub Pages | — | https://olivier-danse.github.io/planrepas/ |
+| Hébergement | GitHub Pages | — | https://olivierchaval.github.io/planrepas/ |
 
 ### 1.2 Typographie et design
 
