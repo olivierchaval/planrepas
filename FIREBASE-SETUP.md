@@ -68,7 +68,11 @@ supprimés.
 ## 8. Autoriser le domaine de production
 
 Dans **Authentication → Settings → Domaines autorisés**, ajouter
-`olivier-danse.github.io`.
+`olivierchaval.github.io`.
+
+⚠️ Le compte GitHub a été renommé `olivier-danse` → `olivierchaval`. GitHub
+redirige l'ancienne URL, mais Firebase compare le domaine réel : autoriser
+`olivier-danse.github.io` ne suffirait pas et l'auth échouerait en production.
 
 `localhost` y est déjà par défaut, d'où le fonctionnement en dev sans rien faire.
 

@@ -11,8 +11,8 @@
 - **Type** : PWA installable (iOS, Android, Windows, macOS)
 - **Langue de l'UI** : Français
 - **Utilisateurs** : foyer domestique (Amande + Isma)
-- **Repo** : https://github.com/olivier-danse/planrepas
-- **App déployée** : https://olivier-danse.github.io/planrepas/
+- **Repo** : https://github.com/olivierchaval/planrepas
+- **App déployée** : https://olivierchaval.github.io/planrepas/
 - **Code local** : `C:\Dev\planrepas`
 
 ---
