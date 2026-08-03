@@ -13,7 +13,7 @@
 - **Utilisateurs** : foyer domestique (Amande + Isma)
 - **Repo** : https://github.com/olivierchaval/planrepas
 - **App déployée** : https://olivierchaval.github.io/planrepas/
-- **Code local** : `C:\Dev\planrepas`
+- **Code local** : `C:\Users\chava\OneDrive\Dev\PlanRepas`
 
 ---
 
@@ -44,19 +44,23 @@
 - **Plan** : Spark (gratuit). Contrairement à Supabase, aucun projet n'est mis en pause pour inactivité — c'est le motif de la migration d'août 2026.
 
 ### Variables d'environnement
-Gabarit dans `.env.example`. Quatre variables, à définir à la fois dans `.env.local`
+Gabarit dans `.env.example`. Cinq variables à définir à la fois dans `.env.local`
 (local, ignoré par git) et dans les GitHub Secrets (build CI) :
 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_RECAPTCHA_SITE_KEY`
 
 Ces valeurs ne sont pas des secrets — elles sont incluses dans le bundle public.
-La protection repose entièrement sur `firestore.rules`.
+La protection repose sur `firestore.rules` et App Check.
+
+Une sixième, `VITE_APPCHECK_DEBUG_TOKEN`, est **strictement locale** : elle
+contourne App Check pour permettre le développement sur `localhost`. Ne jamais
+la définir en GitHub Secret.
 
 ---
 
 ## Structure du dépôt
 
 ```
-C:\Dev\planrepas\
+C:\Users\chava\OneDrive\Dev\PlanRepas\
 ├── .github/
 │   └── workflows/
 │       └── deploy.yml          # Build + deploy GitHub Pages sur push main

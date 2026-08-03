@@ -30,11 +30,19 @@ const app = initializeApp(firebaseConfig);
 const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
 
 if (import.meta.env.DEV) {
-  // En dev, le SDK émet un jeton de debug dans la console, à enregistrer une
-  // fois dans Firebase > App Check > Apps > Gérer les jetons de debug.
-  // `localhost` n'est pas attestable par reCAPTCHA.
-  (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
-    true;
+  // `localhost` n'est pas attestable par reCAPTCHA : en dev on passe par le
+  // fournisseur de debug.
+  //
+  // Avec un jeton fixe fourni par `.env.local`, il suffit de le déclarer une
+  // seule fois dans Firebase > App Check > Apps > Gérer les jetons de debug,
+  // et il vaut pour tous les navigateurs et toutes les machines.
+  //
+  // Sans cette variable, on retombe sur `true` : le SDK tire alors un UUID au
+  // hasard, propre à chaque navigateur, et l'affiche en `console.log` — il faut
+  // le déclarer à nouveau pour chacun.
+  (
+    self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }
+  ).FIREBASE_APPCHECK_DEBUG_TOKEN = import.meta.env.VITE_APPCHECK_DEBUG_TOKEN || true;
 }
 
 if (recaptchaSiteKey) {
